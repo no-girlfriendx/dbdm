@@ -13,18 +13,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix AndroidManifest Launcher
-        run: |
-          python3 -c '
-          import re
-          p = "app/src/main/AndroidManifest.xml"
-          t = open(p).read()
-          clean_act = """<activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.CATEGORY_LAUNCHER" /></intent-filter></activity>"""
-          t = re.sub(r"<activity.*?</activity>", clean_act, t, flags=re.S)
-          open(p, "w").write(t)
-          print(open(p).read())
-          '
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -38,6 +26,13 @@ jobs:
 
       - name: Build Debug APK
         run: gradle assembleDebug
+
+      - name: Inspect Compiled Manifest
+        run: |
+          echo "=== MERGED MANIFEST ==="
+          cat app/build/intermediates/merged_manifests/debug/processDebugMainManifest/AndroidManifest.xml || cat app/build/intermediates/merged_manifests/debug/AndroidManifest.xml
+          echo "=== AAPT BADGING ==="
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/aapt dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package:|launchable-activity:|application-label:"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
