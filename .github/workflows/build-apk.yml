@@ -27,16 +27,16 @@ jobs:
           png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
           open("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "wb").write(png)
 
-          # 2. Update AndroidManifest.xml to use @mipmap/ic_launcher and clean MainActivity
+          # 2. Update AndroidManifest.xml with android.intent.category.LAUNCHER
           p = "app/src/main/AndroidManifest.xml"
           t = open(p).read()
           an = "android" + ":" + "name"
           ae = "android" + ":" + "exported"
           ai = "android" + ":" + "icon"
-          t = re.sub(r"android:icon=\"[^\"]*\"", f"{ai}=\"@mipmap/ic_launcher\"", t)
+          t = re.sub(ai + r"=\"[^\"]*\"", f"{ai}=\"@mipmap/ic_launcher\"", t)
           t = re.sub(r"<activity.*?</activity>", "", t, flags=re.S)
           t = re.sub(r"<activity[^>]*/>", "", t, flags=re.S)
-          act = f"<activity {an}=\".MainActivity\" {ae}=\"true\"><intent-filter><action {an}=\"android.intent.action.MAIN\" /><category {an}=\"android.intent.category.CATEGORY_LAUNCHER\" /></intent-filter></activity>"
+          act = f"<activity {an}=\".MainActivity\" {ae}=\"true\"><intent-filter><action {an}=\"android.intent.action.MAIN\" /><category {an}=\"android.intent.category.LAUNCHER\" /></intent-filter></activity>"
           t = re.sub(r"(<application[^>]*>)", r"\1\n" + act, t, count=1)
           open(p, "w").write(t)
           '
