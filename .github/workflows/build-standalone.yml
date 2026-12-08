@@ -1,0 +1,245 @@
+name: Build Standalone Phone APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Setup Gradle & Accessibility Service
+        run: |
+          mkdir -p app/src/main/java/com/example/dbdmtouch/a11y
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p app/src/main/res/xml
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "DBDMStandalone"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.0" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.example.dbdmtouch.a11y"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.example.dbdmtouch.a11y"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/example/dbdmtouch/a11y/DbdbA11yService.kt
+          package com.example.dbdmtouch.a11y
+
+          import android.accessibilityservice.*
+          import android.graphics.*
+          import android.view.*
+          import android.view.accessibility.AccessibilityEvent
+          import kotlin.math.hypot
+
+          class DbdbA11yService : AccessibilityService() {
+              companion object { var instance: DbdbA11yService? = null }
+              private var wm: WindowManager? = null
+              private var ov: View? = null
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  instance = this
+              }
+
+              fun showOverlay() {
+                  if (ov != null) return
+                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  ov = object : View(this) {
+                      val sp = Paint(1).apply { color = Color.argb(160, 76, 175, 80); style = Paint.Style.STROKE; strokeWidth = 4f }
+                      val fp = Paint(1).apply { color = Color.argb(60, 76, 175, 80); style = Paint.Style.FILL }
+                      val tp = Paint(1).apply { color = Color.WHITE; textSize = 26f; textAlign = Paint.Align.CENTER }
+
+                      var jId = -1; var jcx = 0f; var jcy = 0f; var jx = 0f; var jy = 0f
+                      var cId = -1; var lcx = 0f; var lcy = 0f
+                      val btns = mutableListOf<Triple<String, RectF, Pair<Float, Float>>>()
+
+                      override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+                          btns.clear()
+                          btns.add(Triple("VAULT", RectF(w * 0.42f, h * 0.68f, w * 0.58f, h * 0.88f), 0.88f to 0.78f))
+                          btns.add(Triple("REPAIR", RectF(w * 0.82f, h * 0.62f, w * 0.94f, h * 0.82f), 0.90f to 0.35f))
+                          btns.add(Triple("ITEM", RectF(w * 0.70f, h * 0.72f, w * 0.80f, h * 0.90f), 0.90f to 0.20f))
+                          btns.add(Triple("CROUCH", RectF(w * 0.84f, h * 0.40f, w * 0.94f, h * 0.56f), 0.93f to 0.65f))
+                      }
+
+                      override fun onDraw(c: Canvas) {
+                          btns.forEach {
+                              c.drawRoundRect(it.second, 30f, 30f, fp)
+                              c.drawRoundRect(it.second, 30f, 30f, sp)
+                              c.drawText(it.first, it.second.centerX(), it.second.centerY() + 10f, tp)
+                          }
+                          if (jId != -1) {
+                              c.drawCircle(jcx, jcy, 120f, sp)
+                              c.drawCircle(jx, jy, 45f, fp)
+                          }
+                      }
+
+                      override fun onTouchEvent(e: MotionEvent): Boolean {
+                          val idx = e.actionIndex
+                          val pid = e.getPointerId(idx)
+                          when (e.actionMasked) {
+                              MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                                  val x = e.getX(idx); val y = e.getY(idx)
+                                  btns.firstOrNull { it.second.contains(x, y) }?.let {
+                                      val p = Path().apply { moveTo(width * it.third.first, height * it.third.second) }
+                                      dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 40)).build(), null, null)
+                                      return true
+                                  }
+                                  if (x < width * 0.45f && jId == -1) { jId = pid; jcx = x; jcy = y; jx = x; jy = y; invalidate() }
+                                  else if (x >= width * 0.45f && cId == -1) { cId = pid; lcx = x; lcy = y }
+                              }
+                              MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
+                                  val id = e.getPointerId(i); val x = e.getX(i); val y = e.getY(i)
+                                  if (id == jId) {
+                                      jx = x; jy = y; invalidate()
+                                      val dx = (x - jcx).coerceIn(-100f, 100f)
+                                      val dy = (y - jcy).coerceIn(-100f, 100f)
+                                      val p = Path().apply { moveTo(width * 0.18f, height * 0.72f); lineTo(width * 0.18f + dx, height * 0.72f + dy) }
+                                      dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 40)).build(), null, null)
+                                  } else if (id == cId) {
+                                      val dx = (x - lcx) * 1.8f; val dy = (y - lcy) * 1.8f; lcx = x; lcy = y
+                                      if (hypot(dx, dy) > 4f) {
+                                          val p = Path().apply {
+                                              moveTo(width * 0.78f, height * 0.72f)
+                                              lineTo((width * 0.78f + dx).coerceIn(width * 0.6f, width * 0.95f), (height * 0.72f + dy).coerceIn(height * 0.45f, height * 0.95f))
+                                          }
+                                          dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 45)).build(), null, null)
+                                      }
+                                  }
+                              }
+                              MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                                  if (pid == jId) { jId = -1; invalidate() }
+                                  if (pid == cId) cId = -1
+                              }
+                          }
+                          return true
+                      }
+                  }
+                  wm?.addView(ov, WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT))
+              }
+
+              fun hideOverlay() { ov?.let { wm?.removeView(it) }; ov = null }
+              override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+              override fun onInterrupt() {}
+              override fun onDestroy() { super.onDestroy(); hideOverlay(); instance = null }
+          }
+          EOF
+          cat << 'EOF' > app/src/main/java/com/example/dbdmtouch/a11y/MainActivity.kt
+          package com.example.dbdmtouch.a11y
+
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.widget.*
+          import androidx.appcompat.app.AppCompatActivity
+
+          class MainActivity : AppCompatActivity() {
+              override fun onCreate(b: Bundle?) {
+                  super.onCreate(b)
+                  val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
+
+                  l.addView(Button(this).apply {
+                      text = "1. Grant Overlay Permission"
+                      setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                  })
+
+                  l.addView(Button(this).apply {
+                      text = "2. Enable Accessibility"
+                      setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                  })
+
+                  l.addView(Button(this).apply {
+                      text = "3. Start Green Overlay"
+                      setOnClickListener {
+                          if (!Settings.canDrawOverlays(this@MainActivity)) {
+                              Toast.makeText(this@MainActivity, "Do Step 1 first", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                          }
+                          val s = DbdbA11yService.instance ?: run {
+                              Toast.makeText(this@MainActivity, "Do Step 2 first", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                          }
+                          s.showOverlay()
+                      }
+                  })
+
+                  l.addView(Button(this).apply {
+                      text = "Stop Overlay"
+                      setOnClickListener { DbdbA11yService.instance?.hideOverlay() }
+                  })
+
+                  setContentView(l)
+              }
+          }
+          EOF
+
+          python3 -c '
+          import zlib, struct
+          w, h = 192, 192
+          raw = b"".join(b"\x00" + b"\x43\xa0\x47\xff" * w for _ in range(h))
+          def chunk(t, d): return struct.pack("!I", len(d)) + t + d + struct.pack("!I", zlib.crc32(t + d) & 0xffffffff)
+          open("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+          ns = "xmlns" + ":" + "android=\"http" + "://schemas." + "https://android.com\""
+          an, ae, ai, al, at, ap, ar, aaet, aaft, acpg, ant = ["android:"+x for x in ["name","exported","icon","label","theme","permission","resource","accessibilityEventTypes","accessibilityFeedbackType","canPerformGestures","notificationTimeout"]]
+
+          open("app/src/main/res/xml/a11y_config.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?><accessibility-service {ns} {aaet}="typeAllMask" {aaft}="feedbackGeneric" {acpg}="true" {ant}="100"/>""")
+          open("app/src/main/AndroidManifest.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?><manifest {ns}><uses-permission {an}="android.permission.SYSTEM_ALERT_WINDOW"/><application {ai}="@mipmap/ic_launcher" {al}="DBDM Standalone (No-PC)" {at}="@style/Theme.Material3.DayNight.NoActionBar"><activity {an}=".MainActivity" {ae}="true"><intent-filter><action {an}="android.intent.action.MAIN"/><category {an}="android.intent.category.LAUNCHER"/></intent-filter></activity><service {an}=".DbdbA11yService" {ap}="android.permission.BIND_ACCESSIBILITY_SERVICE" {ae}="true"><intent-filter><action {an}="android.accessibilityservice.AccessibilityService"/></intent-filter><meta-data {an}="android.accessibilityservice" {ar}="@xml/a11y_config"/></service></application></manifest>""")
+          '
+          gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DBDM-Standalone-NoPC-Green
+          path: app/build/outputs/apk/debug/app-debug.apk
