@@ -118,7 +118,10 @@ jobs:
                       var camId = -1; var lastCamX = 0f; var lastCamY = 0f
                       var lastGestureTime = 0L
 
+                      val btns = mutableListOf<CircleBtn>()
+
                       
+
                       override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
                           val unit = min(w, h).toFloat()
                           joyR = unit * 0.17f
