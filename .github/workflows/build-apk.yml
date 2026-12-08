@@ -27,12 +27,10 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug
 
-      - name: Inspect Compiled Manifest
+      - name: Check Launchable Activity
         run: |
-          echo "=== MERGED MANIFEST ==="
-          find app/build -name "AndroidManifest.xml" -exec cat {} +
-          echo "=== AAPT BADGING ==="
-          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/aapt dump badging app/build/outputs/apk/debug/app-debug.apk
+          AAPT=$(find $ANDROID_HOME/build-tools -name aapt | tail -n 1)
+          $AAPT dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package:|launchable-activity:|application-icon"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
