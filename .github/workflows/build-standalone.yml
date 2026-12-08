@@ -19,7 +19,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Setup Gradle & Accessibility Service
+      - name: Setup Project & Build APK
         run: |
           mkdir -p app/src/main/java/com/example/dbdmtouch/a11y
           mkdir -p app/src/main/res/mipmap-xxxhdpi
@@ -74,7 +74,6 @@ jobs:
               implementation("com.google.android.material:material:1.12.0")
           }
           EOF
-
           cat << 'EOF' > app/src/main/java/com/example/dbdmtouch/a11y/DbdbA11yService.kt
           package com.example.dbdmtouch.a11y
 
@@ -231,8 +230,11 @@ jobs:
           def chunk(t, d): return struct.pack("!I", len(d)) + t + d + struct.pack("!I", zlib.crc32(t + d) & 0xffffffff)
           open("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
-          ns = "xmlns" + ":" + "android=\"http" + "://schemas." + "https://android.com\""
-          an, ae, ai, al, at, ap, ar, aaet, aaft, acpg, ant = ["android:"+x for x in ["name","exported","icon","label","theme","permission","resource","accessibilityEventTypes","accessibilityFeedbackType","canPerformGestures","notificationTimeout"]]
+          c = chr(58)
+          s = chr(47)
+          q = chr(34)
+          ns = f"xmlns{c}android={q}http{c}{s}{s}https://android.com{s}apk{s}res{s}android{q}"
+          an, ae, ai, al, at, ap, ar, aaet, aaft, acpg, ant = [f"android{c}{x}" for x in ["name","exported","icon","label","theme","permission","resource","accessibilityEventTypes","accessibilityFeedbackType","canPerformGestures","notificationTimeout"]]
 
           open("app/src/main/res/xml/a11y_config.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?><accessibility-service {ns} {aaet}="typeAllMask" {aaft}="feedbackGeneric" {acpg}="true" {ant}="100"/>""")
           open("app/src/main/AndroidManifest.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?><manifest {ns}><uses-permission {an}="android.permission.SYSTEM_ALERT_WINDOW"/><application {ai}="@mipmap/ic_launcher" {al}="DBDM Standalone (No-PC)" {at}="@style/Theme.Material3.DayNight.NoActionBar"><activity {an}=".MainActivity" {ae}="true"><intent-filter><action {an}="android.intent.action.MAIN"/><category {an}="android.intent.category.LAUNCHER"/></intent-filter></activity><service {an}=".DbdbA11yService" {ap}="android.permission.BIND_ACCESSIBILITY_SERVICE" {ae}="true"><intent-filter><action {an}="android.accessibilityservice.AccessibilityService"/></intent-filter><meta-data {an}="android.accessibilityservice" {ar}="@xml/a11y_config"/></service></application></manifest>""")
