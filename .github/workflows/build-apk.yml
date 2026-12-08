@@ -16,11 +16,13 @@ jobs:
       - name: Fix AndroidManifest Launcher
         run: |
           python3 -c '
+          import re
           p = "app/src/main/AndroidManifest.xml"
           t = open(p).read()
-          if "CATEGORY_LAUNCHER" not in t:
-              t = t.replace("android:exported=\"true\">", "android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\" /><category android:name=\"android.intent.category.CATEGORY_LAUNCHER\" /></intent-filter>")
-              open(p, "w").write(t)
+          clean_act = """<activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.CATEGORY_LAUNCHER" /></intent-filter></activity>"""
+          t = re.sub(r"<activity.*?</activity>", clean_act, t, flags=re.S)
+          open(p, "w").write(t)
+          print(open(p).read())
           '
 
       - name: Set up JDK 17
