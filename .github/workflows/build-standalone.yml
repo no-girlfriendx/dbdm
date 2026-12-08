@@ -82,56 +82,73 @@ jobs:
           import android.os.SystemClock
           import android.view.*
           import android.view.accessibility.AccessibilityEvent
-          import kotlin.math.atan2
-          import kotlin.math.cos
-          import kotlin.math.hypot
-          import kotlin.math.min
-          import kotlin.math.sin
+          import android.widget.Button
+          import kotlin.math.*
 
           class DbdbA11yService : AccessibilityService() {
               companion object { var instance: DbdbA11yService? = null }
               private var wm: WindowManager? = null
-              private var ov: View? = null
+              private var controlsView: View? = null
+              private var toggleBtn: Button? = null
+              private var isControlsActive = false
+
+              data class CircleBtn(val label: String, var cx: Float, var cy: Float, var r: Float, val tx: Float, val ty: Float, var pid: Int = -1)
 
               override fun onServiceConnected() {
                   super.onServiceConnected()
                   instance = this
               }
-              data class CircleBtn(val label: String, var cx: Float, var cy: Float, var r: Float, val tx: Float, val ty: Float, var pid: Int = -1)
+
               fun showOverlay() {
-                  if (ov != null) return
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                  ov = object : View(this) {
+                  if (toggleBtn == null) {
+                      toggleBtn = Button(this).apply {
+                          text = "DBDM: OFF"
+                          textSize = 12f
+                          setTextColor(Color.WHITE)
+                          setBackgroundColor(Color.argb(190, 30, 30, 35))
+                          setPadding(24, 8, 24, 8)
+                          setOnClickListener {
+                              if (isControlsActive) disableControls() else enableControls()
+                          }
+                      }
+                      val toggleParams = WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT
+                      ).apply {
+                          gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                          y = 12
+                      }
+                      wm?.addView(toggleBtn, toggleParams)
+                  }
+              }
+              private fun enableControls() {
+                  if (controlsView != null) return
+                  isControlsActive = true
+                  toggleBtn?.text = "DBDM: ON"
+                  toggleBtn?.setBackgroundColor(Color.argb(210, 180, 30, 30))
+
+                  controlsView = object : View(this) {
                       val bgPaint = Paint(1).apply { color = Color.argb(145, 18, 18, 22); style = Paint.Style.FILL }
                       val activePaint = Paint(1).apply { color = Color.argb(170, 180, 30, 30); style = Paint.Style.FILL }
                       val ringPaint = Paint(1).apply { color = Color.argb(200, 220, 220, 220); style = Paint.Style.STROKE; strokeWidth = 4f }
                       val knobPaint = Paint(1).apply { color = Color.argb(210, 240, 240, 240); style = Paint.Style.FILL }
                       val textPaint = Paint(1).apply { color = Color.WHITE; textSize = 24f; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
 
-                      var isMinimized = false
-                      val miniRect = RectF()
-                      val hideRect = RectF()
-                      val closeRect = RectF()
-
                       var joyCx = 0f; var joyCy = 0f; var joyR = 135f
                       var joyX = 0f; var joyY = 0f; var joyId = -1
                       var camId = -1; var lastCamX = 0f; var lastCamY = 0f
                       var lastGestureTime = 0L
-
                       val btns = mutableListOf<CircleBtn>()
-
-                      
 
                       override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
                           val unit = min(w, h).toFloat()
                           joyR = unit * 0.17f
                           joyCx = w * 0.14f; joyCy = h * 0.72f
                           joyX = joyCx; joyY = joyCy
-
-                          miniRect.set(w * 0.42f, 16f, w * 0.58f, 76f)
-                          hideRect.set(w * 0.40f, 16f, w * 0.52f, 72f)
-                          closeRect.set(w * 0.54f, 16f, w * 0.62f, 72f)
-
                           btns.clear()
                           btns.add(CircleBtn("VAULT", w * 0.50f, h * 0.80f, unit * 0.10f, 0.88f, 0.78f))
                           btns.add(CircleBtn("REPAIR", w * 0.88f, h * 0.72f, unit * 0.11f, 0.90f, 0.35f))
@@ -139,47 +156,22 @@ jobs:
                           btns.add(CircleBtn("CROUCH", w * 0.90f, h * 0.44f, unit * 0.085f, 0.93f, 0.65f))
                           btns.add(CircleBtn("SPRINT", w * 0.77f, h * 0.54f, unit * 0.085f, 0.10f, 0.35f))
                       }
+
                       override fun onDraw(c: Canvas) {
-                          if (isMinimized) {
-                              c.drawRoundRect(miniRect, 30f, 30f, activePaint)
-                              c.drawRoundRect(miniRect, 30f, 30f, ringPaint)
-                              c.drawText("SHOW DBDM", miniRect.centerX(), miniRect.centerY() + 8f, textPaint)
-                              return
-                          }
-
-                          c.drawRoundRect(hideRect, 25f, 25f, bgPaint)
-                          c.drawRoundRect(hideRect, 25f, 25f, ringPaint)
-                          c.drawText("HIDE HUD", hideRect.centerX(), hideRect.centerY() + 8f, textPaint)
-
-                          c.drawRoundRect(closeRect, 25f, 25f, activePaint)
-                          c.drawRoundRect(closeRect, 25f, 25f, ringPaint)
-                          c.drawText("X", closeRect.centerX(), closeRect.centerY() + 8f, textPaint)
-
                           c.drawCircle(joyCx, joyCy, joyR, bgPaint)
                           c.drawCircle(joyCx, joyCy, joyR, ringPaint)
                           c.drawCircle(joyX, joyY, joyR * 0.38f, knobPaint)
-
                           for (b in btns) {
                               c.drawCircle(b.cx, b.cy, b.r, if (b.pid != -1) activePaint else bgPaint)
                               c.drawCircle(b.cx, b.cy, b.r, ringPaint)
                               c.drawText(b.label, b.cx, b.cy + 8f, textPaint)
                           }
                       }
-
                       override fun onTouchEvent(e: MotionEvent): Boolean {
-                          val idx = e.actionIndex
-                          val pid = e.getPointerId(idx)
-
+                          val idx = e.actionIndex; val pid = e.getPointerId(idx)
                           when (e.actionMasked) {
                               MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                                   val x = e.getX(idx); val y = e.getY(idx)
-                                  if (isMinimized) {
-                                      if (miniRect.contains(x, y)) { isMinimized = false; invalidate(); return true }
-                                      return false
-                                  }
-                                  if (hideRect.contains(x, y)) { isMinimized = true; invalidate(); return true }
-                                  if (closeRect.contains(x, y)) { hideOverlay(); return true }
-
                                   val hitBtn = btns.firstOrNull { hypot(x - it.cx, y - it.cy) <= it.r && it.pid == -1 }
                                   if (hitBtn != null) {
                                       hitBtn.pid = pid
@@ -195,7 +187,6 @@ jobs:
                                   }
                               }
                               MotionEvent.ACTION_MOVE -> {
-                                  if (isMinimized) return false
                                   val now = SystemClock.uptimeMillis()
                                   for (i in 0 until e.pointerCount) {
                                       val id = e.getPointerId(i); val x = e.getX(i); val y = e.getY(i)
@@ -221,7 +212,6 @@ jobs:
                                       }
                                   }
                               }
-
                               MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                                   btns.firstOrNull { it.pid == pid }?.let { it.pid = -1 }
                                   if (pid == joyId) { joyId = -1; joyX = joyCx; joyY = joyCy }
@@ -249,10 +239,24 @@ jobs:
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                       PixelFormat.TRANSLUCENT
                   ).apply { screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-                  wm?.addView(ov, params)
+                  wm?.addView(controlsView, params)
+                  toggleBtn?.let { wm?.removeView(it); wm?.addView(it, it.layoutParams) }
               }
 
-              fun hideOverlay() { ov?.let { wm?.removeView(it) }; ov = null }
+              private fun disableControls() {
+                  isControlsActive = false
+                  toggleBtn?.text = "DBDM: OFF"
+                  toggleBtn?.setBackgroundColor(Color.argb(190, 30, 30, 35))
+                  controlsView?.let { wm?.removeView(it) }
+                  controlsView = null
+              }
+
+              fun hideOverlay() {
+                  disableControls()
+                  toggleBtn?.let { wm?.removeView(it) }
+                  toggleBtn = null
+              }
+
               override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
               override fun onInterrupt() {}
               override fun onDestroy() { super.onDestroy(); hideOverlay(); instance = null }
@@ -287,7 +291,7 @@ jobs:
                   })
 
                   l.addView(Button(this).apply {
-                      text = "3. Start DBDM Overlay"
+                      text = "3. Start Floating Toggle Button"
                       setOnClickListener {
                           if (!Settings.canDrawOverlays(this@MainActivity)) {
                               Toast.makeText(this@MainActivity, "Do Step 1 first", Toast.LENGTH_SHORT).show(); return@setOnClickListener
@@ -296,11 +300,12 @@ jobs:
                               Toast.makeText(this@MainActivity, "Do Step 2 first", Toast.LENGTH_SHORT).show(); return@setOnClickListener
                           }
                           s.showOverlay()
+                          Toast.makeText(this@MainActivity, "Tap 'DBDM: OFF' at top to toggle controls anytime!", Toast.LENGTH_LONG).show()
                       }
                   })
 
                   l.addView(Button(this).apply {
-                      text = "Stop Overlay"
+                      text = "Stop Completely"
                       setOnClickListener { DbdbA11yService.instance?.hideOverlay() }
                   })
 
