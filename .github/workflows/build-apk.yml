@@ -13,6 +13,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Fix AndroidManifest Launcher
+        run: |
+          python3 -c '
+          p = "app/src/main/AndroidManifest.xml"
+          t = open(p).read()
+          if "CATEGORY_LAUNCHER" not in t:
+              t = t.replace("android:exported=\"true\">", "android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\" /><category android:name=\"android.intent.category.CATEGORY_LAUNCHER\" /></intent-filter>")
+              open(p, "w").write(t)
+          '
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
