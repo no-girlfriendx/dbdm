@@ -97,7 +97,7 @@ jobs:
                   super.onServiceConnected()
                   instance = this
               }
-
+              data class CircleBtn(val label: String, var cx: Float, var cy: Float, var r: Float, val tx: Float, val ty: Float, var pid: Int = -1)
               fun showOverlay() {
                   if (ov != null) return
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -118,9 +118,7 @@ jobs:
                       var camId = -1; var lastCamX = 0f; var lastCamY = 0f
                       var lastGestureTime = 0L
 
-                      data class CircleBtn(val label: String, var cx: Float, var cy: Float, var r: Float, val tx: Float, val ty: Float, var pid: Int = -1)
-                      val btns = mutableListOf<CircleBtn>()
-
+                      
                       override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
                           val unit = min(w, h).toFloat()
                           joyR = unit * 0.17f
