@@ -18,7 +18,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-
       - name: Setup Project & Build APK
         run: |
           mkdir -p app/src/main/java/com/example/dbdmtouch/a11y
@@ -78,10 +77,16 @@ jobs:
           package com.example.dbdmtouch.a11y
 
           import android.accessibilityservice.*
+          import android.content.pm.ActivityInfo
           import android.graphics.*
+          import android.os.SystemClock
           import android.view.*
           import android.view.accessibility.AccessibilityEvent
+          import kotlin.math.atan2
+          import kotlin.math.cos
           import kotlin.math.hypot
+          import kotlin.math.min
+          import kotlin.math.sin
 
           class DbdbA11yService : AccessibilityService() {
               companion object { var instance: DbdbA11yService? = null }
@@ -97,76 +102,153 @@ jobs:
                   if (ov != null) return
                   wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   ov = object : View(this) {
-                      val sp = Paint(1).apply { color = Color.argb(160, 76, 175, 80); style = Paint.Style.STROKE; strokeWidth = 4f }
-                      val fp = Paint(1).apply { color = Color.argb(60, 76, 175, 80); style = Paint.Style.FILL }
-                      val tp = Paint(1).apply { color = Color.WHITE; textSize = 26f; textAlign = Paint.Align.CENTER }
+                      val bgPaint = Paint(1).apply { color = Color.argb(145, 18, 18, 22); style = Paint.Style.FILL }
+                      val activePaint = Paint(1).apply { color = Color.argb(170, 180, 30, 30); style = Paint.Style.FILL }
+                      val ringPaint = Paint(1).apply { color = Color.argb(200, 220, 220, 220); style = Paint.Style.STROKE; strokeWidth = 4f }
+                      val knobPaint = Paint(1).apply { color = Color.argb(210, 240, 240, 240); style = Paint.Style.FILL }
+                      val textPaint = Paint(1).apply { color = Color.WHITE; textSize = 24f; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
 
-                      var jId = -1; var jcx = 0f; var jcy = 0f; var jx = 0f; var jy = 0f
-                      var cId = -1; var lcx = 0f; var lcy = 0f
-                      val btns = mutableListOf<Triple<String, RectF, Pair<Float, Float>>>()
+                      var isMinimized = false
+                      val miniRect = RectF()
+                      val hideRect = RectF()
+                      val closeRect = RectF()
+
+                      var joyCx = 0f; var joyCy = 0f; var joyR = 135f
+                      var joyX = 0f; var joyY = 0f; var joyId = -1
+                      var camId = -1; var lastCamX = 0f; var lastCamY = 0f
+                      var lastGestureTime = 0L
+
+                      data class CircleBtn(val label: String, var cx: Float, var cy: Float, var r: Float, val tx: Float, val ty: Float, var pid: Int = -1)
+                      val btns = mutableListOf<CircleBtn>()
 
                       override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-                          btns.clear()
-                          btns.add(Triple("VAULT", RectF(w * 0.42f, h * 0.68f, w * 0.58f, h * 0.88f), 0.88f to 0.78f))
-                          btns.add(Triple("REPAIR", RectF(w * 0.82f, h * 0.62f, w * 0.94f, h * 0.82f), 0.90f to 0.35f))
-                          btns.add(Triple("ITEM", RectF(w * 0.70f, h * 0.72f, w * 0.80f, h * 0.90f), 0.90f to 0.20f))
-                          btns.add(Triple("CROUCH", RectF(w * 0.84f, h * 0.40f, w * 0.94f, h * 0.56f), 0.93f to 0.65f))
-                      }
+                          val unit = min(w, h).toFloat()
+                          joyR = unit * 0.17f
+                          joyCx = w * 0.14f; joyCy = h * 0.72f
+                          joyX = joyCx; joyY = joyCy
 
+                          miniRect.set(w * 0.42f, 16f, w * 0.58f, 76f)
+                          hideRect.set(w * 0.40f, 16f, w * 0.52f, 72f)
+                          closeRect.set(w * 0.54f, 16f, w * 0.62f, 72f)
+
+                          btns.clear()
+                          btns.add(CircleBtn("VAULT", w * 0.50f, h * 0.80f, unit * 0.10f, 0.88f, 0.78f))
+                          btns.add(CircleBtn("REPAIR", w * 0.88f, h * 0.72f, unit * 0.11f, 0.90f, 0.35f))
+                          btns.add(CircleBtn("ITEM", w * 0.75f, h * 0.82f, unit * 0.085f, 0.90f, 0.20f))
+                          btns.add(CircleBtn("CROUCH", w * 0.90f, h * 0.44f, unit * 0.085f, 0.93f, 0.65f))
+                          btns.add(CircleBtn("SPRINT", w * 0.77f, h * 0.54f, unit * 0.085f, 0.10f, 0.35f))
+                      }
                       override fun onDraw(c: Canvas) {
-                          btns.forEach {
-                              c.drawRoundRect(it.second, 30f, 30f, fp)
-                              c.drawRoundRect(it.second, 30f, 30f, sp)
-                              c.drawText(it.first, it.second.centerX(), it.second.centerY() + 10f, tp)
+                          if (isMinimized) {
+                              c.drawRoundRect(miniRect, 30f, 30f, activePaint)
+                              c.drawRoundRect(miniRect, 30f, 30f, ringPaint)
+                              c.drawText("SHOW DBDM", miniRect.centerX(), miniRect.centerY() + 8f, textPaint)
+                              return
                           }
-                          if (jId != -1) {
-                              c.drawCircle(jcx, jcy, 120f, sp)
-                              c.drawCircle(jx, jy, 45f, fp)
+
+                          c.drawRoundRect(hideRect, 25f, 25f, bgPaint)
+                          c.drawRoundRect(hideRect, 25f, 25f, ringPaint)
+                          c.drawText("HIDE HUD", hideRect.centerX(), hideRect.centerY() + 8f, textPaint)
+
+                          c.drawRoundRect(closeRect, 25f, 25f, activePaint)
+                          c.drawRoundRect(closeRect, 25f, 25f, ringPaint)
+                          c.drawText("X", closeRect.centerX(), closeRect.centerY() + 8f, textPaint)
+
+                          c.drawCircle(joyCx, joyCy, joyR, bgPaint)
+                          c.drawCircle(joyCx, joyCy, joyR, ringPaint)
+                          c.drawCircle(joyX, joyY, joyR * 0.38f, knobPaint)
+
+                          for (b in btns) {
+                              c.drawCircle(b.cx, b.cy, b.r, if (b.pid != -1) activePaint else bgPaint)
+                              c.drawCircle(b.cx, b.cy, b.r, ringPaint)
+                              c.drawText(b.label, b.cx, b.cy + 8f, textPaint)
                           }
                       }
 
                       override fun onTouchEvent(e: MotionEvent): Boolean {
                           val idx = e.actionIndex
                           val pid = e.getPointerId(idx)
+
                           when (e.actionMasked) {
                               MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                                   val x = e.getX(idx); val y = e.getY(idx)
-                                  btns.firstOrNull { it.second.contains(x, y) }?.let {
-                                      val p = Path().apply { moveTo(width * it.third.first, height * it.third.second) }
-                                      dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 40)).build(), null, null)
-                                      return true
+                                  if (isMinimized) {
+                                      if (miniRect.contains(x, y)) { isMinimized = false; invalidate(); return true }
+                                      return false
                                   }
-                                  if (x < width * 0.45f && jId == -1) { jId = pid; jcx = x; jcy = y; jx = x; jy = y; invalidate() }
-                                  else if (x >= width * 0.45f && cId == -1) { cId = pid; lcx = x; lcy = y }
+                                  if (hideRect.contains(x, y)) { isMinimized = true; invalidate(); return true }
+                                  if (closeRect.contains(x, y)) { hideOverlay(); return true }
+
+                                  val hitBtn = btns.firstOrNull { hypot(x - it.cx, y - it.cy) <= it.r && it.pid == -1 }
+                                  if (hitBtn != null) {
+                                      hitBtn.pid = pid
+                                      val p = Path().apply { moveTo(width * hitBtn.tx, height * hitBtn.ty) }
+                                      dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 45)).build(), null, null)
+                                      invalidate(); return true
+                                  }
+                                  if (hypot(x - joyCx, y - joyCy) <= joyR * 1.3f && joyId == -1) {
+                                      joyId = pid; updateStick(x, y); invalidate(); return true
+                                  }
+                                  if (x >= width * 0.45f && camId == -1) {
+                                      camId = pid; lastCamX = x; lastCamY = y; return true
+                                  }
                               }
-                              MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
-                                  val id = e.getPointerId(i); val x = e.getX(i); val y = e.getY(i)
-                                  if (id == jId) {
-                                      jx = x; jy = y; invalidate()
-                                      val dx = (x - jcx).coerceIn(-100f, 100f)
-                                      val dy = (y - jcy).coerceIn(-100f, 100f)
-                                      val p = Path().apply { moveTo(width * 0.18f, height * 0.72f); lineTo(width * 0.18f + dx, height * 0.72f + dy) }
-                                      dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 40)).build(), null, null)
-                                  } else if (id == cId) {
-                                      val dx = (x - lcx) * 1.8f; val dy = (y - lcy) * 1.8f; lcx = x; lcy = y
-                                      if (hypot(dx, dy) > 4f) {
-                                          val p = Path().apply {
-                                              moveTo(width * 0.78f, height * 0.72f)
-                                              lineTo((width * 0.78f + dx).coerceIn(width * 0.6f, width * 0.95f), (height * 0.72f + dy).coerceIn(height * 0.45f, height * 0.95f))
+                              MotionEvent.ACTION_MOVE -> {
+                                  if (isMinimized) return false
+                                  val now = SystemClock.uptimeMillis()
+                                  for (i in 0 until e.pointerCount) {
+                                      val id = e.getPointerId(i); val x = e.getX(i); val y = e.getY(i)
+                                      if (id == joyId) {
+                                          updateStick(x, y); invalidate()
+                                          if (now - lastGestureTime > 45L) {
+                                              lastGestureTime = now
+                                              val dx = (joyX - joyCx) * 0.85f; val dy = (joyY - joyCy) * 0.85f
+                                              val p = Path().apply { moveTo(width * 0.18f, height * 0.72f); lineTo(width * 0.18f + dx, height * 0.72f + dy) }
+                                              dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 45)).build(), null, null)
                                           }
-                                          dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 45)).build(), null, null)
+                                      } else if (id == camId) {
+                                          val dx = (x - lastCamX) * 1.8f; val dy = (y - lastCamY) * 1.8f
+                                          lastCamX = x; lastCamY = y
+                                          if (hypot(dx, dy) > 4f && now - lastGestureTime > 45L) {
+                                              lastGestureTime = now
+                                              val p = Path().apply {
+                                                  moveTo(width * 0.78f, height * 0.72f)
+                                                  lineTo((width * 0.78f + dx).coerceIn(width * 0.6f, width * 0.95f), (height * 0.72f + dy).coerceIn(height * 0.45f, height * 0.95f))
+                                              }
+                                              dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 45)).build(), null, null)
+                                          }
                                       }
                                   }
                               }
-                              MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                                  if (pid == jId) { jId = -1; invalidate() }
-                                  if (pid == cId) cId = -1
+
+                              MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                                  btns.firstOrNull { it.pid == pid }?.let { it.pid = -1 }
+                                  if (pid == joyId) { joyId = -1; joyX = joyCx; joyY = joyCy }
+                                  if (pid == camId) camId = -1
+                                  invalidate()
                               }
                           }
                           return true
                       }
+
+                      private fun updateStick(tx: Float, ty: Float) {
+                          val dx = tx - joyCx; val dy = ty - joyCy
+                          val dist = hypot(dx, dy)
+                          if (dist <= joyR) { joyX = tx; joyY = ty }
+                          else {
+                              val angle = atan2(dy, dx)
+                              joyX = joyCx + cos(angle) * joyR; joyY = joyCy + sin(angle) * joyR
+                          }
+                      }
                   }
-                  wm?.addView(ov, WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT))
+
+                  val params = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  ).apply { screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+                  wm?.addView(ov, params)
               }
 
               fun hideOverlay() { ov?.let { wm?.removeView(it) }; ov = null }
@@ -179,6 +261,7 @@ jobs:
           package com.example.dbdmtouch.a11y
 
           import android.content.Intent
+          import android.content.pm.ActivityInfo
           import android.net.Uri
           import android.os.Bundle
           import android.provider.Settings
@@ -188,7 +271,9 @@ jobs:
           class MainActivity : AppCompatActivity() {
               override fun onCreate(b: Bundle?) {
                   super.onCreate(b)
-                  val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48) }
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+                  val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 32, 48, 32) }
 
                   l.addView(Button(this).apply {
                       text = "1. Grant Overlay Permission"
@@ -201,7 +286,7 @@ jobs:
                   })
 
                   l.addView(Button(this).apply {
-                      text = "3. Start Green Overlay"
+                      text = "3. Start DBDM Overlay"
                       setOnClickListener {
                           if (!Settings.canDrawOverlays(this@MainActivity)) {
                               Toast.makeText(this@MainActivity, "Do Step 1 first", Toast.LENGTH_SHORT).show(); return@setOnClickListener
